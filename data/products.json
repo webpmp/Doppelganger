@@ -1,0 +1,14 @@
+[
+  {
+    "id": "prod-doppelganger",
+    "name": "Doppelganger",
+    "description": "Organizational knowledge universe and daily update platform.",
+    "leadUserIds": ["chris"]
+  },
+  {
+    "id": "prod-vault",
+    "name": "Zero-Trust Vault",
+    "description": "Enterprise key management and security audit suite.",
+    "leadUserIds": ["alex"]
+  }
+]

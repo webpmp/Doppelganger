@@ -4,6 +4,24 @@ import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
 import { AIProvider, AIConfig, STANDARD_GEMINI_MODELS, getDeterministicMockEmbedding } from "./aiProvider.js";
+import {
+  listUsers,
+  getUserById,
+  listAccessibleProjects,
+  createProjectItem,
+  updateProjectItem,
+  listAccessibleUpdates,
+  createUpdate,
+  searchWorkspace,
+  listTeams,
+  createTeam,
+  updateTeam,
+  listProducts,
+  createProduct,
+  updateProduct,
+  toggleFollowProject,
+  getAccessibleGraph,
+} from "./dataStore.js";
 
 dotenv.config();
 
@@ -926,19 +944,36 @@ User Input Query to Normalize:
       console.warn("Failed to generate normalized topic title:", titleErr);
     }
 
-    const graphState = typeof state === "object" ? state : JSON.parse(state || "{}");
-    const activeNodes = graphState.activeNodes || [];
-    const notes = graphState.notes || graphState.memories || [];
-    const edges = graphState.edges || [];
-    
-    const tokens = Array.isArray(unlockedTokens) ? unlockedTokens.map(t => String(t).toUpperCase().trim()) : [];
+    const activeUserId = getActiveUserId(req);
+    const serverProjects = listAccessibleProjects(activeUserId);
+    const serverUpdates = listAccessibleUpdates(activeUserId);
 
-    const accessibleNodes = activeNodes.filter((node: any) => {
-      const isIsolated = node.isIsolated === true || node.visibility_status === "isolated_passphrase";
-      if (!isIsolated) return true;
-      const keyHash = (node.access_key_hash || node.accessKeyHash || "").toUpperCase().trim();
-      return tokens.includes(keyHash);
-    });
+    // Construct authoritative server-side context (never trust client-supplied private nodes)
+    const accessibleNodes: any[] = serverProjects.map((p) => ({
+      id: p.id,
+      label: p.title,
+      title: p.title,
+      summary: p.summary,
+      notes: p.summary,
+      visibility_status: p.visibility,
+      isIsolated: false,
+      ownerId: p.ownerId,
+      tags: p.tags.join(", "),
+      level: p.kind === "Top-level Project" ? 1 : p.kind === "Workstream" ? 2 : 3,
+    }));
+
+    const notes: any[] = serverUpdates.map((u) => ({
+      node_id: u.targetId || u.projectId,
+      content: u.structured
+        ? [u.structured.accomplished, u.structured.blockers, u.structured.next].filter(Boolean).join(" | ")
+        : u.content,
+      source_origin: "Daily_Update",
+    }));
+
+    const activeNodes = accessibleNodes;
+    const edges = serverProjects
+      .filter((p) => p.parentId)
+      .map((p) => ({ source: p.parentId!, target: p.id, relation: "contains" }));
 
     const qLower = query.toLowerCase();
     const combinedQueryText = (query + " " + topicTitle).toLowerCase();
@@ -1750,6 +1785,187 @@ Respond with valid JSON mapping the schema:
       res.status(500).json({ error: error.message || "An error occurred during query processing" });
     }
   }
+});
+
+// --- PoC JSON-Backed Workspace & Access-Filtered Search APIs ---
+function getActiveUserId(req: express.Request): string {
+  return String(req.header("x-user-id") || req.query.userId || "chris");
+}
+
+app.get("/api/users", (_req, res) => {
+  res.json({ users: listUsers() });
+});
+
+app.get("/api/projects", (req, res) => {
+  const userId = getActiveUserId(req);
+  res.json({ projects: listAccessibleProjects(userId) });
+});
+
+app.post("/api/projects", (req, res) => {
+  const userId = getActiveUserId(req);
+  const { title, summary, kind, parentId, visibility, allowedUserIds, tags } = req.body || {};
+  if (!title || typeof title !== "string") {
+    return res.status(400).json({ error: "title is required" });
+  }
+  const item = createProjectItem({
+    title: title.trim(),
+    summary: String(summary || "").trim(),
+    kind: kind || "Top-level Project",
+    parentId: parentId || null,
+    visibility: visibility === "private" ? "private" : "public",
+    allowedUserIds: Array.isArray(allowedUserIds) ? allowedUserIds : [userId],
+    ownerId: userId,
+    tags: Array.isArray(tags) ? tags : [],
+  });
+  res.status(201).json({ project: item });
+});
+
+app.patch("/api/projects/:id", (req, res) => {
+  const userId = getActiveUserId(req);
+  const updated = updateProjectItem(req.params.id, userId, req.body || {});
+  if (!updated) {
+    return res.status(404).json({ error: "Project item not found or access denied" });
+  }
+  res.json({ project: updated });
+});
+
+app.get("/api/updates", (req, res) => {
+  const userId = getActiveUserId(req);
+  res.json({ updates: listAccessibleUpdates(userId) });
+});
+
+app.post("/api/updates", (req, res) => {
+  const userId = getActiveUserId(req);
+  const { projectId, targetId, content, mode, structured, tags } = req.body || {};
+  const hasStructured =
+    structured &&
+    (structured.accomplished?.trim() || structured.blockers?.trim() || structured.next?.trim());
+  if ((!content || typeof content !== "string" || !content.trim()) && !hasStructured) {
+    return res.status(400).json({ error: "content or structured fields are required" });
+  }
+  const accessible = listAccessibleProjects(userId);
+  const resolvedProjectId = projectId || accessible[0]?.id || "";
+  if (resolvedProjectId && !accessible.some((p) => p.id === resolvedProjectId)) {
+    return res.status(403).json({ error: "Access denied to target project" });
+  }
+  const update = createUpdate({
+    projectId: resolvedProjectId,
+    targetId: targetId || resolvedProjectId,
+    authorId: userId,
+    content: typeof content === "string" ? content.trim() : "",
+    mode: mode === "structured" ? "structured" : "freeform",
+    structured: hasStructured ? structured : undefined,
+    tags: Array.isArray(tags) ? tags : [],
+  });
+  res.status(201).json({ update });
+});
+
+app.get("/api/search", (req, res) => {
+  const userId = getActiveUserId(req);
+  const results = searchWorkspace(userId, {
+    q: req.query.q as string | undefined,
+    tag: req.query.tag as string | undefined,
+    authorId: req.query.userId as string | undefined,
+    projectId: req.query.projectId as string | undefined,
+  });
+  res.json(results);
+});
+
+app.get("/api/teams", (_req, res) => {
+  res.json({ teams: listTeams() });
+});
+
+app.post("/api/teams", (req, res) => {
+  const userId = getActiveUserId(req);
+  const user = getUserById(userId);
+  if (!user || (user.roleType !== "admin" && user.roleType !== "lead")) {
+    return res.status(403).json({ error: "Only leads or admins can create teams" });
+  }
+  const { name, description, memberIds, productIds, leadUserIds } = req.body || {};
+  if (!name || typeof name !== "string") {
+    return res.status(400).json({ error: "name is required" });
+  }
+  const team = createTeam({
+    name: name.trim(),
+    description: String(description || "").trim(),
+    memberIds: Array.isArray(memberIds) ? memberIds : [userId],
+    productIds: Array.isArray(productIds) ? productIds : [],
+    leadUserIds: Array.isArray(leadUserIds) ? leadUserIds : [userId],
+  });
+  res.status(201).json({ team });
+});
+
+app.patch("/api/teams/:id", (req, res) => {
+  const userId = getActiveUserId(req);
+  const user = getUserById(userId);
+  const existing = listTeams().find((t) => t.id === req.params.id);
+  if (!existing) return res.status(404).json({ error: "Team not found" });
+  const isAuthorized =
+    user?.roleType === "admin" ||
+    (user?.roleType === "lead" && existing.leadUserIds.includes(userId));
+  if (!isAuthorized) {
+    return res.status(403).json({ error: "Not authorized to update this team" });
+  }
+  const updated = updateTeam(req.params.id, req.body || {});
+  res.json({ team: updated });
+});
+
+app.get("/api/products", (_req, res) => {
+  res.json({ products: listProducts() });
+});
+
+app.post("/api/products", (req, res) => {
+  const userId = getActiveUserId(req);
+  const user = getUserById(userId);
+  if (!user || (user.roleType !== "admin" && user.roleType !== "lead")) {
+    return res.status(403).json({ error: "Only leads or admins can create products" });
+  }
+  const { name, description, leadUserIds } = req.body || {};
+  if (!name || typeof name !== "string") {
+    return res.status(400).json({ error: "name is required" });
+  }
+  const product = createProduct({
+    name: name.trim(),
+    description: String(description || "").trim(),
+    leadUserIds: Array.isArray(leadUserIds) ? leadUserIds : [userId],
+  });
+  res.status(201).json({ product });
+});
+
+app.patch("/api/products/:id", (req, res) => {
+  const userId = getActiveUserId(req);
+  const user = getUserById(userId);
+  const existing = listProducts().find((p) => p.id === req.params.id);
+  if (!existing) return res.status(404).json({ error: "Product not found" });
+  const isAuthorized =
+    user?.roleType === "admin" ||
+    (user?.roleType === "lead" && existing.leadUserIds.includes(userId));
+  if (!isAuthorized) {
+    return res.status(403).json({ error: "Not authorized to update this product" });
+  }
+  const updated = updateProduct(req.params.id, req.body || {});
+  res.json({ product: updated });
+});
+
+app.post("/api/users/:id/follow", (req, res) => {
+  const activeUserId = getActiveUserId(req);
+  if (req.params.id !== activeUserId) {
+    return res.status(403).json({ error: "Cannot modify follow state for another user" });
+  }
+  const { projectId } = req.body || {};
+  if (!projectId || typeof projectId !== "string") {
+    return res.status(400).json({ error: "projectId is required" });
+  }
+  const result = toggleFollowProject(activeUserId, projectId);
+  if (!result) {
+    return res.status(404).json({ error: "Project not found or access denied" });
+  }
+  res.json(result);
+});
+
+app.get("/api/graph", (req, res) => {
+  const userId = getActiveUserId(req);
+  res.json(getAccessibleGraph(userId));
 });
 
 // Configure Vite or Static server

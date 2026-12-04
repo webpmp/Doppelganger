@@ -1,0 +1,18 @@
+[
+  {
+    "id": "team-platform",
+    "name": "Core Platform",
+    "description": "Platform architecture, knowledge graph, and search experience.",
+    "memberIds": ["chris", "maya"],
+    "productIds": ["prod-doppelganger"],
+    "leadUserIds": ["chris"]
+  },
+  {
+    "id": "team-security",
+    "name": "Security & Infra",
+    "description": "Access control, key rotation, and audit infrastructure.",
+    "memberIds": ["chris", "alex"],
+    "productIds": ["prod-doppelganger", "prod-vault"],
+    "leadUserIds": ["alex"]
+  }
+]

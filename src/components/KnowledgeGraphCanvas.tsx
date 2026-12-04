@@ -38,6 +38,11 @@ interface D3Node extends d3.SimulationNodeDatum {
   doppelgangerId?: string;
   ownerId?: string;
   isNew?: boolean;
+  proximityScore?: number;
+  orbitRing?: number;
+  relationshipReason?: string;
+  teamIds?: string[];
+  productIds?: string[];
 }
 
 interface D3Link extends d3.SimulationLinkDatum<D3Node> {
@@ -58,6 +63,56 @@ function getNodeLevel(n: any): number {
     }
   }
   return classifyNodeLevel(n.label || "", "");
+}
+
+function hashStringAngle(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) % 360) * (Math.PI / 180);
+}
+
+function getOrbitRadius(orbitRing: number | undefined, width: number, height: number): number {
+  const base = Math.min(width, height) * 0.14;
+  switch (orbitRing) {
+    case 1: return base * 0.9;
+    case 2: return base * 1.9;
+    case 3: return base * 2.9;
+    case 4: return base * 3.9;
+    default: return base * 1.4;
+  }
+}
+
+function getOrbitTarget(d: any, width: number, height: number): { x: number; y: number } {
+  if (d.targetGridX && d.targetGridY) {
+    return { x: d.targetGridX, y: d.targetGridY };
+  }
+  if (d.orbitRing !== undefined) {
+    const cx = width / 2;
+    const cy = height / 2;
+    const r = getOrbitRadius(d.orbitRing, width, height);
+    const groupKey = (d.productIds && d.productIds[0]) || (d.teamIds && d.teamIds[0]) || d.id || "";
+    const baseAngle = hashStringAngle(groupKey);
+    const jitterAngle = (hashStringAngle(String(d.id || "")) % 0.5) - 0.25;
+    const angle = baseAngle + jitterAngle;
+    return {
+      x: cx + Math.cos(angle) * r,
+      y: cy + Math.sin(angle) * r,
+    };
+  }
+  return { x: width / 2, y: height / 2 };
+}
+
+function getOrbitOpacity(d: any): number {
+  switch (d?.orbitRing) {
+    case 1: return 1.0;
+    case 2: return 0.85;
+    case 3: return 0.70;
+    case 4: return 0.55;
+    default: return 1.0;
+  }
 }
 
 const PROJECT_COLORS: Record<string, string> = {
@@ -539,12 +594,12 @@ export default function KnowledgeGraphCanvas({
         return -120;
       }))
       .force("x", d3.forceX<D3Node>()
-        .x((d: any) => d.targetGridX || (width / 2))
-        .strength(0.08)
+        .x((d: any) => getOrbitTarget(d, width, height).x)
+        .strength(0.12)
       )
       .force("y", d3.forceY<D3Node>()
-        .y((d: any) => d.targetGridY || (height / 2))
-        .strength(0.08)
+        .y((d: any) => getOrbitTarget(d, width, height).y)
+        .strength(0.12)
       )
       .force("collision", d3.forceCollide<D3Node>().radius((d: any) => {
         const rad = getParentRadius(d);
@@ -778,6 +833,8 @@ export default function KnowledgeGraphCanvas({
         .attr("stroke", isActive ? "#2DD4BF" : "#52525b")
         .attr("stroke-width", 2)
         .attr("opacity", isActive ? 1.0 : 0.85);
+
+      group.style("opacity", getOrbitOpacity(d));
 
       group.select(".node-circle")
         .attr("r", getParentRadius(d))

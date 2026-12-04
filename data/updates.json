@@ -1,0 +1,29 @@
+[
+  {
+    "id": "upd-1",
+    "projectId": "proj-doppelganger",
+    "targetId": "task-tag-chips",
+    "authorId": "maya",
+    "content": "Built the tag chip input and #hashtag parser so updates are immediately searchable by tag.",
+    "tags": ["ui", "tagging", "search"],
+    "createdAt": "2026-12-03T19:00:00.000Z"
+  },
+  {
+    "id": "upd-2",
+    "projectId": "proj-doppelganger",
+    "targetId": "ws-search",
+    "authorId": "chris",
+    "content": "Consolidated project notes and daily accomplishments into a single JSON-backed feed.",
+    "tags": ["poc", "platform"],
+    "createdAt": "2026-12-03T19:15:00.000Z"
+  },
+  {
+    "id": "upd-3",
+    "projectId": "proj-stealth-sec",
+    "targetId": "task-vault-audit",
+    "authorId": "alex",
+    "content": "Completed initial key rotation audit schema; restricted to security team.",
+    "tags": ["security", "audit"],
+    "createdAt": "2026-12-03T19:30:00.000Z"
+  }
+]

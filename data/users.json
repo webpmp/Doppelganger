@@ -1,0 +1,29 @@
+[
+  {
+    "id": "chris",
+    "name": "Chris Adkins",
+    "role": "Product & Engineering Lead",
+    "roleType": "admin",
+    "teamIds": ["team-platform", "team-security"],
+    "followedProjectIds": [],
+    "avatarUrl": "/image-chris-adkins.png"
+  },
+  {
+    "id": "maya",
+    "name": "Maya Lin",
+    "role": "Frontend Engineer",
+    "roleType": "user",
+    "teamIds": ["team-platform"],
+    "followedProjectIds": ["proj-design-sys"],
+    "avatarUrl": ""
+  },
+  {
+    "id": "alex",
+    "name": "Alex Rivera",
+    "role": "Security & Infra",
+    "roleType": "lead",
+    "teamIds": ["team-security"],
+    "followedProjectIds": [],
+    "avatarUrl": ""
+  }
+]

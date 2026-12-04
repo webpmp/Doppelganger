@@ -22,8 +22,9 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --only=production
 
-# Copy the built assets from the builder stage
+# Copy the built assets and seed data from the builder stage
 COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/data ./data
 
 # Expose the application port
 EXPOSE 3000
